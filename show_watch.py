@@ -9,7 +9,7 @@ import time
 import urllib.parse
 import urllib.request
 
-VERSION = "2.3 (עדכון 6)"
+VERSION = "2.4 (עדכון 7)"
 
 TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -23,6 +23,7 @@ SEAT_DAYS = os.environ.get("SEAT_DAYS", "חמישי,שישי")           # ימ�
 MAX_ROW = int(os.environ.get("ZONE_ROWS", "16"))
 ZONE_WIDTH = float(os.environ.get("ZONE_WIDTH", "0.33"))   # חצי רוחב העיגול בשורה האמצעית, כחלק מרוחב השורה
 PAIR = int(os.environ.get("PAIR", "2"))
+COOLDOWN = int(os.environ.get("COOLDOWN_HOURS", "24")) * 3600   # לא להתריע שוב על אותו זוג/הודעה
 INTERVAL = int(os.environ.get("INTERVAL_MINUTES", "15")) * 60
 STATE_FILE = os.environ.get("STATE_FILE", "/data/state.json")
 UPDATE_URL = os.environ.get("UPDATE_URL",
@@ -46,7 +47,19 @@ def tg(method, **params):
         return json.loads(r.read().decode())
 
 
-def send(chat_id, text):
+_SENT = {}   # hash -> זמן, נטען מה-state
+
+
+def send(chat_id, text, dedupe=True):
+    import hashlib
+    h = hashlib.md5(text.encode()).hexdigest()
+    now = time.time()
+    if dedupe and now - _SENT.get(h, 0) < COOLDOWN:
+        log("הודעה זהה כבר נשלחה — מדלג")
+        return
+    _SENT[h] = now
+    for k in [k for k, t in _SENT.items() if now - t > COOLDOWN]:
+        del _SENT[k]
     try:
         tg("sendMessage", chat_id=chat_id, text=text, parse_mode="HTML",
            disable_web_page_preview="true")
@@ -83,10 +96,13 @@ def load_state():
     s.setdefault("shows", {})    # prsntId -> {date, city, venue, soldout}
     s.setdefault("pairs", {})    # prsntId -> [pair keys already reported]
     s.setdefault("initialized", False)
+    s.setdefault("seen_at", {})  # prsntId -> {pair key: זמן התראה אחרון}
+    _SENT.update(s.get("sent_hashes", {}))
     return s
 
 
 def save_state(state):
+    state["sent_hashes"] = _SENT
     os.makedirs(os.path.dirname(STATE_FILE) or ".", exist_ok=True)
     tmp = STATE_FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -235,7 +251,9 @@ def check_status_cmd(state):
 
 
 def cycle(br, state, chat_id):
-    if state.get("version") != VERSION:      # גרסה חדשה — מתחילים בסיס מחדש ושולחים סיכום
+    quiet_base = False
+    if state.get("version") != VERSION:      # גרסה חדשה — בסיס חדש בשקט (בלי הודעה)
+        quiet_base = state.get("initialized", False)
         state["initialized"] = False
         state["pairs"] = {}
         state["version"] = VERSION
@@ -278,7 +296,14 @@ def cycle(br, state, chat_id):
         pairs = good_pairs(g["plan"], g["seats"])
         keys_now = {x["key"] for x in pairs}
         reported = set(state["pairs"].get(pid, []))
-        new = [x for x in pairs if x["key"] not in reported]
+        seen_at = state["seen_at"].setdefault(pid, {})
+        tnow = time.time()
+        # חדש = לא היה פנוי בסבב הקודם, ולא התרענו עליו ב-24 השעות האחרונות (מושבים שנתפסים בעגלה וחוזרים)
+        new = [x for x in pairs if x["key"] not in reported and tnow - seen_at.get(x["key"], 0) > COOLDOWN]
+        for x in new:
+            seen_at[x["key"]] = tnow
+        for k in [k for k, t in seen_at.items() if tnow - t > COOLDOWN]:
+            del seen_at[k]
         log(f"{pid} {info['date']}: {len(pairs)} זוגות בשורות 1–{MAX_ROW}, חדשים {len(new)}")
         if first or status_req:
             best = pairs[0] if pairs else None
@@ -292,10 +317,10 @@ def cycle(br, state, chat_id):
         state["pairs"][pid] = sorted(keys_now)   # זוג שנעלם ויחזור — יתריע שוב
         time.sleep(5)
 
-    if first or want_status(state):
+    if (first and not quiet_base) or want_status(state):
         send(chat_id, f"הסוכן פעיל ✅ גרסה {VERSION}\nבודק כל {INTERVAL // 60} דקות: הופעות חדשות במרכז, "
                       f"וזוגות צמודים במרכז האולם (שורות 1–{MAX_ROW}) בחמישי/שישי.\n\nהמצב עכשיו (הזוג הכי טוב בכל הופעה):\n"
-                      + ("\n".join(summary) if summary else "אין הופעות פתוחות בחמישי/שישי במרכז"))
+                      + ("\n".join(summary) if summary else "אין הופעות פתוחות בחמישי/שישי במרכז"), dedupe=False)
         state["initialized"] = True
     save_state(state)
 
