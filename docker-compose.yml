@@ -1,7 +1,7 @@
 services:
   show-watch:
     build: .
-    image: show-watch:2.2
+    image: show-watch:2.3
     container_name: show-watch
     restart: unless-stopped
     env_file: .env

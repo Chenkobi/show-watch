@@ -9,7 +9,7 @@ import time
 import urllib.parse
 import urllib.request
 
-VERSION = "2.2 (עדכון 5)"
+VERSION = "2.3 (עדכון 6)"
 
 TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -19,9 +19,10 @@ CITIES = [c.strip() for c in os.environ.get(
     "CITIES", "תל אביב,פתח תקווה,פתח תקוה,כפר סבא,ראשון לציון,רמת גן,הרצליה,רעננה,"
               "הוד השרון,חולון,מודיעין,גבעתיים,בת ים,ראש העין,נתניה").split(",") if c.strip()]
 SEAT_DAYS = os.environ.get("SEAT_DAYS", "חמישי,שישי")           # ימים למעקב מושבים
-MAX_ROW = int(os.environ.get("MAX_ROW", "10"))
+# אזור המקומות שמעניין (העיגול שקובי סימן): שורות 1–16, מרכז האולם, צר יותר בקצוות
+MAX_ROW = int(os.environ.get("ZONE_ROWS", "16"))
+ZONE_WIDTH = float(os.environ.get("ZONE_WIDTH", "0.33"))   # חצי רוחב העיגול בשורה האמצעית, כחלק מרוחב השורה
 PAIR = int(os.environ.get("PAIR", "2"))
-CENTER = float(os.environ.get("CENTER", "0.5"))   # כמה מרוחב השורה נחשב "מרכז"
 INTERVAL = int(os.environ.get("INTERVAL_MINUTES", "15")) * 60
 STATE_FILE = os.environ.get("STATE_FILE", "/data/state.json")
 UPDATE_URL = os.environ.get("UPDATE_URL",
@@ -170,7 +171,6 @@ def good_pairs(plan, seats):
                 n = len(cells)
                 if n < PAIR:
                     continue
-                lo, hi = n * (1 - CENTER) / 2, n * (1 + CENTER) / 2
                 for i in range(n - PAIR + 1):
                     grp = cells[i:i + PAIR]
                     if any(grp[k + 1][2] - grp[k][2] != 1 for k in range(PAIR - 1)):
@@ -179,9 +179,14 @@ def good_pairs(plan, seats):
                                (v[0], int(g_id), v[1], v[2]) in avail for v in grp):
                         continue
                     mid = i + (PAIR - 1) / 2
-                    center = lo <= mid <= hi
-                    dist = abs(mid - (n - 1) / 2) / max(n, 1)
-                    score = rnum + dist * 10          # שורה קדמית ומרכזית = ציון נמוך = טוב
+                    pos = mid / max(n - 1, 1)                      # 0..1 לאורך השורה
+                    c_row, r_rad = (1 + MAX_ROW) / 2, MAX_ROW / 2 + 0.5
+                    half = ZONE_WIDTH * max(0.0, 1 - ((rnum - c_row) / r_rad) ** 2) ** 0.5
+                    if abs(pos - 0.5) > half:
+                        continue                                   # מחוץ לעיגול
+                    center = abs(pos - 0.5) <= half / 2
+                    dist = abs(pos - 0.5)
+                    score = rnum + dist * 20          # שורה קדמית ומרכזית = ציון נמוך = טוב
                     nums = sorted([grp[0][9], grp[-1][9]], key=lambda x: int(x) if str(x).isdigit() else 0)
                     out.append({"row": label, "from": nums[0], "to": nums[1],
                                 "center": center, "score": round(score, 2),
@@ -206,7 +211,7 @@ def link(pid):
 
 
 def pair_txt(pr):
-    tag = " (מרכז)" if pr["center"] else " (צד)"
+    tag = " (מרכז)" if pr["center"] else ""
     return f"שורה {pr['row']}, כיסאות {pr['from']}–{pr['to']}{tag}"
 
 
@@ -230,6 +235,10 @@ def check_status_cmd(state):
 
 
 def cycle(br, state, chat_id):
+    if state.get("version") != VERSION:      # גרסה חדשה — מתחילים בסיס מחדש ושולחים סיכום
+        state["initialized"] = False
+        state["pairs"] = {}
+        state["version"] = VERSION
     first = not state["initialized"]
     status_req = check_status_cmd(state)
     start = START_PRSNT
@@ -274,7 +283,7 @@ def cycle(br, state, chat_id):
         if first or status_req:
             best = pairs[0] if pairs else None
             summary.append(f"• <a href=\"{link(pid)}\">{info['day']} {info['date']} {info['venue']}</a>: "
-                           + (pair_txt(best) if best else "אין זוג בשורות 1–" + str(MAX_ROW)))
+                           + (pair_txt(best) if best else "אין זוג באזור"))
         elif new:
             lines = "\n".join("• " + pair_txt(x) for x in new[:4])
             more = f"\n(+{len(new) - 4} נוספים)" if len(new) > 4 else ""
@@ -285,7 +294,7 @@ def cycle(br, state, chat_id):
 
     if first or want_status(state):
         send(chat_id, f"הסוכן פעיל ✅ גרסה {VERSION}\nבודק כל {INTERVAL // 60} דקות: הופעות חדשות במרכז, "
-                      f"וזוגות צמודים בשורות 1–{MAX_ROW} בחמישי/שישי.\n\nהמצב עכשיו (הזוג הכי טוב בכל הופעה):\n"
+                      f"וזוגות צמודים במרכז האולם (שורות 1–{MAX_ROW}) בחמישי/שישי.\n\nהמצב עכשיו (הזוג הכי טוב בכל הופעה):\n"
                       + ("\n".join(summary) if summary else "אין הופעות פתוחות בחמישי/שישי במרכז"))
         state["initialized"] = True
     save_state(state)
