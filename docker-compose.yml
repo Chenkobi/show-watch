@@ -1,0 +1,10 @@
+services:
+  show-watch:
+    build: .
+    image: show-watch:2.2
+    container_name: show-watch
+    restart: unless-stopped
+    env_file: .env
+    shm_size: "512m"
+    volumes:
+      - ./data:/data

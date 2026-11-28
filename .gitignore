@@ -1,0 +1,5 @@
+.env
+data/
+discover-out/
+*.tar.gz
+__pycache__/
