@@ -1,8 +1,8 @@
 #!/bin/sh
-# Show Watch 2.4 (עדכון 7) — התקנה על ה-UGREEN
+# Show Watch 2.5 (עדכון 8) — התקנה על ה-UGREEN
 set -e
 cd "$(dirname "$0")"
-echo "=== Show Watch 2.4 (עדכון 7) ==="
+echo "=== Show Watch 2.5 (עדכון 8) ==="
 if ! grep -q '^TELEGRAM_TOKEN=.\+' .env 2>/dev/null; then
   printf "הדבק את ה-token של הבוט ולחץ Enter: "
   read TOKEN

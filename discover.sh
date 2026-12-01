@@ -1,5 +1,5 @@
 #!/bin/sh
-# Show Watch 2.4 (עדכון 7) — גילוי מבנה מפת המושבים של קומי (חד-פעמי)
+# Show Watch 2.5 (עדכון 8) — גילוי מבנה מפת המושבים של קומי (חד-פעמי)
 cd "$(dirname "$0")"
 mkdir -p discover-out
 sudo docker run --rm -v "$PWD/discover.py:/discover.py:ro" -v "$PWD/discover-out:/out" \

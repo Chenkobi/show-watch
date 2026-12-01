@@ -9,7 +9,7 @@ import time
 import urllib.parse
 import urllib.request
 
-VERSION = "2.4 (עדכון 7)"
+VERSION = "2.5 (עדכון 8)"
 
 TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -19,9 +19,9 @@ CITIES = [c.strip() for c in os.environ.get(
     "CITIES", "תל אביב,פתח תקווה,פתח תקוה,כפר סבא,ראשון לציון,רמת גן,הרצליה,רעננה,"
               "הוד השרון,חולון,מודיעין,גבעתיים,בת ים,ראש העין,נתניה").split(",") if c.strip()]
 SEAT_DAYS = os.environ.get("SEAT_DAYS", "חמישי,שישי")           # ימים למעקב מושבים
-# אזור המקומות שמעניין (העיגול שקובי סימן): שורות 1–16, מרכז האולם, צר יותר בקצוות
-MAX_ROW = int(os.environ.get("ZONE_ROWS", "16"))
-ZONE_WIDTH = float(os.environ.get("ZONE_WIDTH", "0.33"))   # חצי רוחב העיגול בשורה האמצעית, כחלק מרוחב השורה
+# אזור המקומות שמעניין: שורות 1–8, רצועה במרכז האולם
+MAX_ROW = int(os.environ.get("ZONE_ROWS8", "8"))
+ZONE_WIDTH = float(os.environ.get("ZONE_HALF", "0.2"))   # חצי רוחב הרצועה, כחלק מרוחב השורה (0.2 = 40% האמצעיים)
 PAIR = int(os.environ.get("PAIR", "2"))
 COOLDOWN = int(os.environ.get("COOLDOWN_HOURS", "24")) * 3600   # לא להתריע שוב על אותו זוג/הודעה
 INTERVAL = int(os.environ.get("INTERVAL_MINUTES", "15")) * 60
@@ -196,13 +196,12 @@ def good_pairs(plan, seats):
                         continue
                     mid = i + (PAIR - 1) / 2
                     pos = mid / max(n - 1, 1)                      # 0..1 לאורך השורה
-                    c_row, r_rad = (1 + MAX_ROW) / 2, MAX_ROW / 2 + 0.5
-                    half = ZONE_WIDTH * max(0.0, 1 - ((rnum - c_row) / r_rad) ** 2) ** 0.5
+                    half = ZONE_WIDTH
                     if abs(pos - 0.5) > half:
                         continue                                   # מחוץ לעיגול
                     center = abs(pos - 0.5) <= half / 2
                     dist = abs(pos - 0.5)
-                    score = rnum + dist * 20          # שורה קדמית ומרכזית = ציון נמוך = טוב
+                    score = rnum * 0.5 + dist * 40   # מרכז חשוב יותר משורה          # שורה קדמית ומרכזית = ציון נמוך = טוב
                     nums = sorted([grp[0][9], grp[-1][9]], key=lambda x: int(x) if str(x).isdigit() else 0)
                     out.append({"row": label, "from": nums[0], "to": nums[1],
                                 "center": center, "score": round(score, 2),
