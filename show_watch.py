@@ -9,7 +9,7 @@ import time
 import urllib.parse
 import urllib.request
 
-VERSION = "2.5 (עדכון 8)"
+VERSION = "2.6 (עדכון 9)"
 
 TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -235,6 +235,9 @@ def want_status(state):
     return state.pop("_status", False)
 
 
+CHAT_ID_RT = []   # chat_id בזמן ריצה
+
+
 def check_status_cmd(state):
     """/מצב או /status בטלגרם — שולח שוב את רשימת ההופעות עם לינקים בסבב הבא."""
     try:
@@ -244,6 +247,14 @@ def check_status_cmd(state):
             txt = ((upd.get("message") or {}).get("text") or "").strip()
             if txt in ("/status", "/מצב", "מצב", "status"):
                 state["_status"] = True
+            elif txt in ("השהה", "עצור", "/pause", "pause", "/stop"):
+                state["paused"] = True
+                if CHAT_ID_RT:
+                    send(CHAT_ID_RT[0], "⏸️ הסוכן מושהה. כדי להפעיל שוב שלח: המשך", dedupe=False)
+            elif txt in ("המשך", "הפעל", "/resume", "resume", "/start_watch"):
+                state["paused"] = False
+                if CHAT_ID_RT:
+                    send(CHAT_ID_RT[0], "▶️ הסוכן פעיל שוב.", dedupe=False)
     except Exception as e:
         log(f"שגיאה בקריאת פקודות: {e}")
     return state.get("_status", False)
@@ -367,8 +378,19 @@ def main():
         if not chat_id:
             log("מחכה שתשלח /start לבוט בטלגרם...")
             time.sleep(30)
+    CHAT_ID_RT.append(chat_id)
+    if not state.get("pause_v26"):            # עדכון 9: נכנס להשהיה לפי בקשת קובי
+        state["pause_v26"] = True
+        state["paused"] = True
+        save_state(state)
+        send(chat_id, "⏸️ הסוכן מושהה (גרסה 2.6). כדי להפעיל שוב שלח: המשך", dedupe=False)
     while True:
         self_update(chat_id)
+        check_status_cmd(state)
+        if state.get("paused"):
+            save_state(state)
+            time.sleep(60)                    # בהשהיה: רק מקשיב לפקודות ולעדכונים
+            continue
         br = None
         try:
             br = Browser()
